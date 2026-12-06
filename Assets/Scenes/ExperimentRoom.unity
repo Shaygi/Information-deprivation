@@ -1097,7 +1097,7 @@ MonoBehaviour:
   optimalDistance: 120
   pathCalculator: {fileID: 120001412}
   playerTransform: {fileID: 1768155428}
-  rotationTransform: {fileID: 0}
+  rotationTransform: {fileID: 1768155428}
   stationarySpeedThreshold: 0.1
   stationaryDurationThreshold: 1.5
 --- !u!114 &120001412
@@ -11551,7 +11551,7 @@ MonoBehaviour:
   goalPoint: {fileID: 2143723167}
   pathColor: {r: 0, g: 1, b: 0, a: 1}
   lineWidth: 0.5
-  sampleDistance: 1
+  sampleDistance: 2
 --- !u!1001 &1166416855
 PrefabInstance:
   m_ObjectHideFlags: 0
