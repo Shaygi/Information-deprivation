@@ -1,4 +1,4 @@
-
+using System;
 using UnityEngine;
 using System.IO;
 using System.Text;
@@ -20,13 +20,21 @@ public class TelemetryManager : MonoBehaviour
     [Header("Player")]
     [SerializeField] private Transform playerTransform;
 
+    [Tooltip("Optional: Kamera-Transform für die Rotationsmessung.")]
+    [SerializeField] private Transform rotationTransform;
+
     [Header("Reorientation Detection")]
     [SerializeField] private float stationarySpeedThreshold = 0.1f;
     [SerializeField] private float stationaryDurationThreshold = 1.5f;
 
+    public event Action TrialFinished;
+
     private bool isTracking;
     private bool isPaused;
 
+    private string trialStatus;
+
+    private float trialStartTime;
     private float totalSolveTime;
     private float timeToFirstMove = -1f;
     private float totalDistance;
@@ -55,7 +63,8 @@ public class TelemetryManager : MonoBehaviour
     private readonly Dictionary<string, string> activeLoops =
         new Dictionary<string, string>();
 
-    private readonly List<string> eventLog = new List<string>();
+    private readonly List<string> eventLog =
+        new List<string>();
 
     private void Awake()
     {
@@ -67,6 +76,19 @@ public class TelemetryManager : MonoBehaviour
 
         Instance = this;
 
+        FindPlayerReferences();
+    }
+
+    private void OnDestroy()
+    {
+        if (Instance == this)
+        {
+            Instance = null;
+        }
+    }
+
+    private void FindPlayerReferences()
+    {
         if (playerTransform == null)
         {
             GameObject player =
@@ -76,20 +98,18 @@ public class TelemetryManager : MonoBehaviour
             {
                 playerTransform = player.transform;
             }
-            else
-            {
-                Debug.LogError(
-                    "TelemetryManager: Kein Player mit Tag 'Player' gefunden."
-                );
-            }
         }
-    }
 
-    private void OnDestroy()
-    {
-        if (Instance == this)
+        if (rotationTransform == null && playerTransform != null)
         {
-            Instance = null;
+            rotationTransform = playerTransform;
+        }
+
+        if (playerTransform == null)
+        {
+            Debug.LogError(
+                "TelemetryManager: Kein Player mit Tag 'Player' gefunden."
+            );
         }
     }
 
@@ -109,11 +129,10 @@ public class TelemetryManager : MonoBehaviour
         if (deltaTime <= 0f)
             return;
 
-
         if (isPaused)
         {
             lastPosition = playerTransform.position;
-            lastRotationY = playerTransform.eulerAngles.y;
+            lastRotationY = GetCurrentRotationY();
 
             currentPlayerSpeed = 0f;
             stationaryTimer = 0f;
@@ -123,9 +142,91 @@ public class TelemetryManager : MonoBehaviour
             return;
         }
 
+        UpdateElapsedTime();
+
         TrackMovement(deltaTime);
         TrackRotation();
         TrackReorientation(deltaTime);
+    }
+
+    private void UpdateElapsedTime()
+    {
+        if (!isTracking)
+            return;
+
+        totalSolveTime = Mathf.Max(
+            0f,
+            Time.time - trialStartTime
+        );
+    }
+
+    public void ConfigureTrial(
+        string newParticipantId,
+        string newCondition,
+        int newRunNumber)
+    {
+        if (isTracking)
+        {
+            Debug.LogError(
+                "TelemetryManager: Ein laufender Versuch kann " +
+                "nicht neu konfiguriert werden."
+            );
+
+            return;
+        }
+
+        participantId = newParticipantId;
+        condition = newCondition;
+        runNumber = newRunNumber;
+
+        FindPlayerReferences();
+    }
+
+    public void BeginTrial()
+    {
+        StartTrial();
+    }
+
+    private void StartTrial()
+    {
+        if (isTracking)
+            return;
+
+        if (playerTransform == null)
+        {
+            FindPlayerReferences();
+        }
+
+        if (playerTransform == null)
+        {
+            Debug.LogError(
+                "TelemetryManager: Player Transform fehlt."
+            );
+
+            return;
+        }
+
+        ResetTrialData();
+
+        trialStatus = "Completed";
+
+        trialStartTime = Time.time;
+        totalSolveTime = 0f;
+
+        isTracking = true;
+        isPaused = false;
+
+        lastPosition = playerTransform.position;
+        lastRotationY = GetCurrentRotationY();
+
+        LogEvent("TrialStart", "Start");
+
+        Debug.Log(
+            $"Telemetry: Versuch gestartet. " +
+            $"Teilnehmer {participantId}, " +
+            $"Bedingung {condition}, " +
+            $"Durchlauf {runNumber}."
+        );
     }
 
     private void TrackMovement(float deltaTime)
@@ -144,16 +245,24 @@ public class TelemetryManager : MonoBehaviour
             timeToFirstMove = totalSolveTime;
         }
 
-        totalSolveTime += deltaTime;
-
         currentPlayerSpeed = frameDistance / deltaTime;
 
         lastPosition = currentPosition;
     }
 
+    private float GetCurrentRotationY()
+    {
+        Transform target =
+            rotationTransform != null
+                ? rotationTransform
+                : playerTransform;
+
+        return target.eulerAngles.y;
+    }
+
     private void TrackRotation()
     {
-        float currentRotationY = playerTransform.eulerAngles.y;
+        float currentRotationY = GetCurrentRotationY();
 
         float rotationDelta = Mathf.Abs(
             Mathf.DeltaAngle(lastRotationY, currentRotationY)
@@ -163,7 +272,6 @@ public class TelemetryManager : MonoBehaviour
 
         lastRotationY = currentRotationY;
     }
-
     private void TrackReorientation(float deltaTime)
     {
         if (currentPlayerSpeed < stationarySpeedThreshold)
@@ -185,7 +293,7 @@ public class TelemetryManager : MonoBehaviour
             reorientationStopCounted = false;
         }
     }
-    
+
     public void ZoneEntered(
         ZoneType zoneType,
         string zoneId,
@@ -194,6 +302,8 @@ public class TelemetryManager : MonoBehaviour
     {
         if (playerTransform == null)
             return;
+
+        UpdateElapsedTime();
 
         switch (zoneType)
         {
@@ -227,6 +337,8 @@ public class TelemetryManager : MonoBehaviour
     {
         if (!isTracking)
             return;
+
+        UpdateElapsedTime();
 
         if (zoneType == ZoneType.DecisionNode)
         {
@@ -303,78 +415,25 @@ public class TelemetryManager : MonoBehaviour
         );
     }
 
-    private void StartTrial()
+    private void CloseActiveLoopsAsAborted()
     {
-        if (isTracking)
-            return;
+        List<string> activeIds =
+            new List<string>(activeLoops.Keys);
 
-        if (playerTransform == null)
+        foreach (string loopId in activeIds)
         {
-            Debug.LogError(
-                "TelemetryManager: Player Transform fehlt."
+            string entryBoundary = activeLoops[loopId];
+
+            loopAbortedCount++;
+
+            LogEvent(
+                "LoopAborted",
+                loopId,
+                "TrialEndedWhileInside;EnteredAt=" + entryBoundary
             );
 
-            return;
+            activeLoops.Remove(loopId);
         }
-
-        ResetTrialData();
-
-        isTracking = true;
-        isPaused = false;
-
-        lastPosition = playerTransform.position;
-        lastRotationY = playerTransform.eulerAngles.y;
-
-        LogEvent("TrialStart", "Start");
-
-        Debug.Log("Telemetry: Versuch gestartet.");
-    }
-
-    private void FinishTrial()
-    {
-        if (!isTracking)
-            return;
-
-        CloseActiveNodeVisits();
-
-        LogEvent("TrialEnd", "Goal");
-
-        isTracking = false;
-
-        ExportData();
-
-        Debug.Log(
-            "Telemetry: Versuch beendet und Daten exportiert."
-        );
-    }
-
-    private void ResetTrialData()
-    {
-        totalSolveTime = 0f;
-        timeToFirstMove = -1f;
-        totalDistance = 0f;
-        cumulativeRotationY = 0f;
-
-        lastPosition = Vector3.zero;
-        lastRotationY = 0f;
-        currentPlayerSpeed = 0f;
-
-        stationaryTimer = 0f;
-        reorientationStopCounted = false;
-        reorientStopsCount = 0;
-
-        nodeVisitCount = 0;
-        totalNodeDwellTime = 0f;
-        activeNodeEntries.Clear();
-
-        wrongTurnsCount = 0;
-
-        loopEntriesCount = 0;
-        loopsCompletedCount = 0;
-        loopAbortedCount = 0;
-        activeLoops.Clear();
-
-        eventLog.Clear();
     }
 
     private void EnterDecisionNode(string zoneId)
@@ -385,7 +444,10 @@ public class TelemetryManager : MonoBehaviour
         if (activeNodeEntries.ContainsKey(zoneId))
             return;
 
-        activeNodeEntries.Add(zoneId, totalSolveTime);
+        activeNodeEntries.Add(
+            zoneId,
+            totalSolveTime
+        );
 
         nodeVisitCount++;
 
@@ -434,6 +496,84 @@ public class TelemetryManager : MonoBehaviour
 
         LogEvent("WrongTurn", zoneId);
     }
+    private void FinishTrial()
+    {
+        if (!isTracking)
+            return;
+
+        UpdateElapsedTime();
+
+        CloseActiveNodeVisits();
+        CloseActiveLoopsAsAborted();
+
+        trialStatus = "Completed";
+
+        LogEvent("TrialEnd", "Goal");
+
+        isTracking = false;
+        isPaused = false;
+
+        ExportData();
+
+        TrialFinished?.Invoke();
+
+        Debug.Log(
+            "Telemetry: Versuch regulär beendet und Daten exportiert."
+        );
+    }
+
+    public void AbortTrial()
+    {
+        if (!isTracking)
+            return;
+
+        UpdateElapsedTime();
+
+        CloseActiveNodeVisits();
+        CloseActiveLoopsAsAborted();
+
+        trialStatus = "Aborted";
+
+        LogEvent("TrialAborted", "Experiment");
+
+        isTracking = false;
+        isPaused = false;
+
+        ExportData();
+
+        Debug.LogWarning(
+            "Telemetry: Versuch abgebrochen und Daten exportiert."
+        );
+    }
+
+    private void ResetTrialData()
+    {
+        totalSolveTime = 0f;
+        timeToFirstMove = -1f;
+        totalDistance = 0f;
+        cumulativeRotationY = 0f;
+
+        lastPosition = Vector3.zero;
+        lastRotationY = 0f;
+        currentPlayerSpeed = 0f;
+
+        stationaryTimer = 0f;
+        reorientationStopCounted = false;
+        reorientStopsCount = 0;
+
+        nodeVisitCount = 0;
+        totalNodeDwellTime = 0f;
+        activeNodeEntries.Clear();
+
+        wrongTurnsCount = 0;
+
+        loopEntriesCount = 0;
+        loopsCompletedCount = 0;
+        loopAbortedCount = 0;
+        activeLoops.Clear();
+
+        eventLog.Clear();
+    }
 
     private void LogEvent(
         string eventType,
@@ -461,34 +601,48 @@ public class TelemetryManager : MonoBehaviour
 
     private void ExportData()
     {
-        string directory = Path.Combine(
-            Application.persistentDataPath,
-            "Telemetry"
-        );
+        try
+        {
+            string directory =
+            Path.Combine(Application.dataPath, "..", "TestResults");
 
-        Directory.CreateDirectory(directory);
+            Directory.CreateDirectory(directory);
 
-        string filePrefix =
-            MakeSafeFileName(participantId) + "_" +
-            MakeSafeFileName(condition) + "_Run" +
-            runNumber.ToString(CultureInfo.InvariantCulture);
+            string timestamp = DateTime.Now.ToString(
+                "yyyyMMdd_HHmmss",
+                CultureInfo.InvariantCulture
+            );
 
-        string summaryPath = Path.Combine(
-            directory,
-            filePrefix + "_Summary.csv"
-        );
+            string filePrefix =
+                MakeSafeFileName(participantId) + "_" +
+                MakeSafeFileName(condition) + "_Run" +
+                runNumber.ToString(CultureInfo.InvariantCulture) +
+                "_" + timestamp;
 
-        string eventsPath = Path.Combine(
-            directory,
-            filePrefix + "_Events.csv"
-        );
+            string summaryPath = Path.Combine(
+                directory,
+                filePrefix + "_Summary.csv"
+            );
 
-        ExportSummary(summaryPath);
-        ExportEvents(eventsPath);
+            string eventsPath = Path.Combine(
+                directory,
+                filePrefix + "_Events.csv"
+            );
 
-        Debug.Log(
-            "Telemetry gespeichert unter: " + directory
-        );
+            ExportSummary(summaryPath);
+            ExportEvents(eventsPath);
+
+            Debug.Log(
+                "Telemetry gespeichert unter: " + directory
+            );
+        }
+        catch (Exception exception)
+        {
+            Debug.LogError(
+                "Telemetry: Fehler beim Exportieren der Daten: " +
+                exception.Message
+            );
+        }
     }
 
     private void ExportSummary(string path)
@@ -503,7 +657,7 @@ public class TelemetryManager : MonoBehaviour
         StringBuilder csv = new StringBuilder();
 
         csv.AppendLine(
-            "ParticipantID;Condition;RunNumber;" +
+            "ParticipantID;Condition;RunNumber;TrialStatus;" +
             "TotalSolveTime_Sec;TimeToFirstMove_Sec;" +
             "TotalDistance_Meters;OptimalDistance_Meters;" +
             "PathEfficiency;NodeVisitCount;TotalNodeDwellTime_Sec;" +
@@ -516,6 +670,7 @@ public class TelemetryManager : MonoBehaviour
             CsvEscape(participantId),
             CsvEscape(condition),
             runNumber.ToString(CultureInfo.InvariantCulture),
+            CsvEscape(trialStatus),
             Format(totalSolveTime),
             Format(timeToFirstMove),
             Format(totalDistance),

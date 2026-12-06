@@ -1,6 +1,8 @@
+
 using UnityEngine;
 using UnityEngine.InputSystem;
 
+[RequireComponent(typeof(CharacterController))]
 public class PlayerController : MonoBehaviour
 {
     [Header("Movement")]
@@ -23,28 +25,38 @@ public class PlayerController : MonoBehaviour
     private void Awake()
     {
         characterController = GetComponent<CharacterController>();
-
         inputActions = new PlayerInputActions();
 
         if (cameraTransform == null)
         {
-            Debug.LogError("Camera Transform wurde nicht zugewiesen.");
+            Debug.LogError(
+                "PlayerController: Camera Transform wurde nicht zugewiesen.",
+                this
+            );
         }
     }
 
     private void OnEnable()
     {
-        inputActions.Player.Enable();
+        if (inputActions == null)
+            return;
 
         inputActions.Player.Move.performed += OnMove;
         inputActions.Player.Move.canceled += OnMove;
 
         inputActions.Player.Look.performed += OnLook;
         inputActions.Player.Look.canceled += OnLook;
+
+        inputActions.Player.Enable();
+
+        ResetInputState();
     }
 
     private void OnDisable()
     {
+        if (inputActions == null)
+            return;
+
         inputActions.Player.Move.performed -= OnMove;
         inputActions.Player.Move.canceled -= OnMove;
 
@@ -52,6 +64,14 @@ public class PlayerController : MonoBehaviour
         inputActions.Player.Look.canceled -= OnLook;
 
         inputActions.Player.Disable();
+
+        ResetInputState();
+        verticalVelocity = 0f;
+    }
+
+    private void OnDestroy()
+    {
+        inputActions?.Dispose();
     }
 
     private void OnMove(InputAction.CallbackContext context)
@@ -66,12 +86,17 @@ public class PlayerController : MonoBehaviour
 
     private void Start()
     {
-        Cursor.lockState = CursorLockMode.Locked;
-        Cursor.visible = false;
+        LockCursor();
     }
 
     private void Update()
     {
+        if (!enabled || !gameObject.activeInHierarchy)
+            return;
+
+        if (cameraTransform == null || characterController == null)
+            return;
+
         HandleLook();
         HandleMovement();
     }
@@ -81,10 +106,8 @@ public class PlayerController : MonoBehaviour
         float mouseX = lookInput.x * mouseSensitivity;
         float mouseY = lookInput.y * mouseSensitivity;
 
-        // Horizontale Drehung des Players
         transform.Rotate(Vector3.up * mouseX);
 
-        // Vertikale Drehung der Kamera
         cameraPitch -= mouseY;
 
         cameraPitch = Mathf.Clamp(
@@ -119,5 +142,50 @@ public class PlayerController : MonoBehaviour
         characterController.Move(
             movement * moveSpeed * Time.deltaTime
         );
+    }
+
+    public void ResetMovementState()
+    {
+        ResetInputState();
+
+        verticalVelocity = 0f;
+
+        if (characterController != null)
+        {
+            characterController.enabled = false;
+            characterController.enabled = true;
+        }
+    }
+
+    private void ResetInputState()
+    {
+        moveInput = Vector2.zero;
+        lookInput = Vector2.zero;
+    }
+
+    public void ResetLookRotation(Quaternion playerRotation)
+    {
+        transform.rotation = playerRotation;
+
+        cameraPitch = 0f;
+
+        if (cameraTransform != null)
+        {
+            cameraTransform.localRotation = Quaternion.identity;
+        }
+
+        ResetInputState();
+    }
+
+    public void LockCursor()
+    {
+        Cursor.lockState = CursorLockMode.Locked;
+        Cursor.visible = false;
+    }
+
+    public void UnlockCursor()
+    {
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
     }
 }
