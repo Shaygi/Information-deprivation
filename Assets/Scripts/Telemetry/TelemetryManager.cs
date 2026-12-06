@@ -14,8 +14,9 @@ public class TelemetryManager : MonoBehaviour
     [SerializeField] private string condition = "A";
     [SerializeField] private int runNumber = 1;
 
-    [Tooltip("Kürzeste mögliche Wegstrecke vom Start zum Ziel in Metern.")]
-    [SerializeField] private float optimalDistance = 120f;
+    [Tooltip("Automatisch berechnete kürzeste begehbare Wegstrecke in Metern.")]
+    [SerializeField] private float optimalDistance = 0f;
+    [SerializeField] private OptimalPathCalculator pathCalculator;
 
     [Header("Player")]
     [SerializeField] private Transform playerTransform;
@@ -113,6 +114,43 @@ public class TelemetryManager : MonoBehaviour
         }
     }
 
+    private void Start()
+    {
+        optimalDistance = 0f;
+
+        if (pathCalculator == null)
+        {
+            Debug.LogError(
+                "TelemetryManager: OptimalPathCalculator wurde nicht zugewiesen."
+            );
+            return;
+        }
+
+        if (!pathCalculator.CalculateOptimalDistance())
+        {
+            Debug.LogError(
+                "TelemetryManager: Optimale Wegstrecke konnte nicht berechnet werden."
+            );
+            return;
+        }
+
+        optimalDistance = pathCalculator.OptimalDistance;
+
+        if (optimalDistance <= 0f)
+        {
+            Debug.LogError(
+                "TelemetryManager: Berechnete Wegstrecke ist ungültig."
+            );
+
+            optimalDistance = 0f;
+            return;
+        }
+
+        Debug.Log(
+            $"TelemetryManager: Optimale Wegstrecke beträgt {optimalDistance:F2} m."
+        );
+    }
+
     private void Update()
     {
         if (!isTracking || playerTransform == null)
@@ -201,6 +239,16 @@ public class TelemetryManager : MonoBehaviour
         {
             Debug.LogError(
                 "TelemetryManager: Player Transform fehlt."
+            );
+
+            return;
+        }
+
+        if (optimalDistance <= 0f)
+        {
+            Debug.LogError(
+                "TelemetryManager: Versuch kann nicht starten, " +
+                "da keine gültige optimale Wegstrecke vorliegt."
             );
 
             return;
