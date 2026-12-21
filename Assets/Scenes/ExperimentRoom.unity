@@ -7139,7 +7139,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: SteamAudioUnity::SteamAudio.SteamAudioSource
   directBinaural: 1
-  interpolation: 0
+  interpolation: 1
   perspectiveCorrection: 0
   distanceAttenuation: 0
   distanceAttenuationInput: 0
